@@ -1,0 +1,198 @@
+.compute {
+  --color-panel: #fff;
+  --color-bg: #fff;
+  --color-inset: #f5f5f5;
+  --color-ink: #171717;
+  --color-edge: #e3e3e3;
+  --color-ink-muted: #555;
+  --color-ink-faint: #666;
+  --color-accent: #102f62;
+  --color-accent-hover: #092044;
+  --color-accent-ink: white;
+  --color-good: #102f62;
+  --color-bad: #222;
+  --color-warn: #444;
+  --font-display: var(--font-sans);
+  color-scheme: light;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  background: white;
+  color: var(--color-ink);
+  overflow: auto;
+}
+.compute > header,
+.compute .session,
+.compute .session-info,
+.compute .brand,
+.compute .limit,
+.compute .start,
+.compute .end {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.compute > header,
+.compute .session {
+  padding: 18px clamp(16px, 4vw, 56px);
+  border-bottom: 1px solid var(--color-edge);
+  flex-wrap: wrap;
+}
+.compute .brand {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -1.3px;
+}
+.compute svg {
+  flex-shrink: 0;
+}
+.compute .brand svg,
+.compute .session-info > svg,
+.compute .limit svg,
+.compute .wave {
+  color: var(--color-accent);
+}
+.compute .limit {
+  margin-left: auto;
+  color: #444;
+  font-size: 14px;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.compute .preview,
+.compute .gpu-label {
+  color: var(--color-accent);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.13em;
+}
+.compute .preview {
+  margin-left: 12px;
+  border-left: 1px solid #ddd;
+  padding-left: 20px;
+}
+.compute .launch,
+.compute .waiting {
+  margin: auto;
+  text-align: center;
+  padding: 28px 18px 70px;
+  width: min(100%, 710px);
+}
+.compute .wave {
+  width: 100%;
+  mask-image: linear-gradient(to right, transparent, #000 22%, #000 78%, transparent);
+}
+.compute .launch .gpu-label {
+  margin: 26px 0 10px;
+}
+.compute .launch h1 {
+  font-size: clamp(35px, 6vw, 64px);
+  letter-spacing: -0.055em;
+  font-weight: 600;
+  line-height: 1.07;
+}
+.compute .launch h1 + p {
+  font-size: 17px;
+  color: #555;
+  line-height: 1.5;
+  max-width: 390px;
+  margin: 16px auto 30px;
+}
+.compute .start,
+.compute .end,
+.compute .again {
+  border-radius: 9px;
+  font-size: 15px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.compute .start {
+  background: var(--color-accent);
+  color: white;
+  padding: 14px 26px;
+  margin: auto;
+  gap: 22px;
+}
+.compute .start:hover {
+  background: var(--color-accent-hover);
+}
+.compute .terms {
+  font-weight: 550;
+  color: var(--color-ink);
+  font-size: 13px;
+  margin-top: 15px;
+}
+.compute .session {
+  justify-content: space-between;
+}
+.compute .session h1 {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.compute .session p,
+.compute .notice {
+  font-size: 14px;
+  color: #555;
+}
+.compute .notice {
+  text-align: center;
+  padding: 10px;
+  background: #eee;
+}
+.compute .end,
+.compute .again {
+  border: 1px solid #ccc;
+  padding: 9px 14px;
+  font-size: 14px;
+}
+.compute .again {
+  margin: 10px auto 20px;
+}
+.compute .end:hover,
+.compute .again:hover {
+  background: #f5f5f5;
+}
+.compute button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.compute .conversation {
+  flex: 1;
+  min-height: 260px;
+}
+@media (max-width: 540px) {
+  .compute .preview {
+    order: 3;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    border: none;
+  }
+  .compute .session {
+    padding-block: 10px;
+  }
+  .compute .session p {
+    display: none;
+  }
+  .compute .session h1 {
+    font-size: 16px;
+  }
+}
+
+.compute .trust {
+  font-size: 13px;
+  color: #555;
+  margin: 6px auto 0;
+  max-width: 420px;
+}
+.compute .launch {
+  padding-bottom: 36px;
+}
+.compute .conversation {
+  user-select: text;
+}
+.compute .conversation .font-display {
+  font-family: var(--font-sans);
+}

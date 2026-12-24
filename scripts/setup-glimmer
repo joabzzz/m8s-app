@@ -1,0 +1,17 @@
+#!/bin/sh
+# Apple Silicon, with m8s-plugin checked out alongside this repository.
+set -eu
+cd "$(dirname "$0")/.."
+test "$(uname -sm)" = 'Darwin arm64' || { echo 'This setup installs the Apple Silicon runtime.'; exit 1; }
+test -f ../m8s-plugin/deploy/container/worker-image.json || { echo 'Place m8s-plugin with Glimmer support next to m8s-app.'; exit 1; }
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+archive=mesh-llm-aarch64-apple-darwin.tar.gz
+gh release download v0.81.0 -R Mesh-LLM/mesh-llm -p "$archive" -D "$tmp"
+echo "52656905e9b5d25b13d095fe2790780a84f6ca1cb789f135c940f83683508a4e  $tmp/$archive" | shasum -a 256 -c -
+mkdir -p .glimmer
+tar xzf "$tmp/$archive" --strip-components=1 -C .glimmer
+(cd ../m8s-plugin && cargo build --locked -j2 -p m8s-cli --features prototype-vast && cargo build --locked -j2 --manifest-path plugin/Cargo.toml)
+(cd ui && npm ci && npm run build && npm run preview:glimmer)
+cargo build --locked -j2 --bin mesh-consoled
+echo 'Ready. Double-click Open Glimmer.command to open the app.'

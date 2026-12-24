@@ -260,6 +260,7 @@ test('booking confirms a bounded quote and removal remains pending until evidenc
   await installMockBackend(page, { startRunning: true })
   await page.addInitScript(() => {
     const original = window.fetch
+    localStorage.setItem('mesh-theme', 'light')
     let active = false,
       removing = false
     window.fetch = async (input, init) => {
@@ -321,11 +322,17 @@ test('booking confirms a bounded quote and removal remains pending until evidenc
   await page.getByRole('button', { name: 'Review instance' }).click()
   await page.getByRole('button', { name: 'Check availability & budget' }).click()
   await expect(page.getByText(/Maximum lease budget \$6.00/)).toBeVisible()
+  await page
+    .getByRole('region', { name: 'Review compute' })
+    .screenshot({ path: test.info().outputPath('review.png'), animations: 'disabled' })
   await page.getByRole('button', { name: 'Confirm rental' }).click()
   await expect(page.getByRole('region', { name: 'Owned rentals' })).toContainText(
     'Provisioning or running',
   )
   await page.getByRole('button', { name: 'Remove compute', exact: true }).click()
+  await page
+    .getByRole('region', { name: 'Owned rentals' })
+    .screenshot({ path: test.info().outputPath('removal.png'), animations: 'disabled' })
   await page.getByRole('button', { name: 'Confirm removal' }).click()
   await expect(page.getByRole('region', { name: 'Owned rentals' })).toContainText(
     'awaiting confirmation',

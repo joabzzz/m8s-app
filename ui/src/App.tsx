@@ -1,3 +1,4 @@
+import Glimmer, { type ComputeStatus as GlimmerStatus } from './screens/Glimmer'
 import ComputeDemo, { type ComputeStatus } from './screens/ComputeDemo'
 import Compute from './screens/Compute'
 import AppNavigation from './components/AppNavigation'
@@ -53,7 +54,11 @@ export default function App() {
         if (stopped) return
         if (value?.enabled) {
           setRental(value as ComputeStatus)
-          if (first && new URLSearchParams(location.search).get('view') === 'rental-demo')
+          if (
+            first &&
+            (value.model === 'Muse Glimmer 30B' ||
+              new URLSearchParams(location.search).get('view') === 'rental-demo')
+          )
             setView({ name: 'rental-demo' })
         } else {
           setRental((current) => (current ? { ...current, stage: 'uncertain', node: null } : null))
@@ -346,6 +351,7 @@ export default function App() {
 
   switch (view.name) {
     case 'rental-demo':
+      if (rental?.model === 'Muse Glimmer 30B') return <Glimmer initial={rental as GlimmerStatus} />
       return rental ? (
         <ComputeDemo initial={rental} onBack={() => setView({ name: 'compute' })} />
       ) : null

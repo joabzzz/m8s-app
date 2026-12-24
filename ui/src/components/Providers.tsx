@@ -29,7 +29,6 @@ export default function Providers({
   const [connection, setConnection] = useState<Connection | null>(null)
   const [controller, setController] = useState(true)
   const [editing, setEditing] = useState(false)
-  const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -69,12 +68,11 @@ export default function Providers({
       active = false
     }
   }, [onConfigured])
-  async function action(kind: 'save' | 'verify' | 'disconnect') {
+  async function action(kind: 'save' | 'verify' | 'disconnect', entered = '') {
     setBusy(true)
     setError('')
     setNotice('')
-    const entered = key
-    setKey('')
+
     try {
       const response = await fetch(
         kind === 'save' ? '/app/providers/vast' : `/app/providers/vast/${kind}`,
@@ -97,7 +95,7 @@ export default function Providers({
         setConfirmDisconnect(false)
         setNotice(
           kind === 'save'
-            ? `Connected to Vast account ${result.account_id}. You can now browse compute.`
+            ? `Connected to Vast account ${result.account_id}. Connecting didn’t start a rental.`
             : 'Vast disconnected from this app.',
         )
       }
@@ -108,6 +106,7 @@ export default function Providers({
     }
   }
   async function openKeys() {
+    setError('')
     try {
       await openProviderPage('vast_keys')
     } catch (error) {
@@ -115,7 +114,13 @@ export default function Providers({
     }
   }
   const managed = connection?.managed_externally === true
-  const showForm = !managed && (editing || (forceOpen && !connection?.configured))
+  const showForm = connection && !managed && (editing || (forceOpen && !connection.configured))
+  function editKey() {
+    setError('')
+    setNotice('')
+    setConfirmDisconnect(false)
+    setEditing(true)
+  }
   return (
     <section id="compute-providers" aria-label="Compute providers" className="mb-5 max-w-3xl">
       <div className="mb-4 flex items-center justify-between">
@@ -136,7 +141,7 @@ export default function Providers({
           {notice}
         </p>
       )}
-      <div className="divide-y divide-edge rounded-(--radius-control) border border-edge">
+      <div className="overflow-hidden divide-y divide-edge rounded-(--radius-control) border border-edge">
         <div className="bg-panel p-4">
           <div className="flex items-center gap-3">
             <div className="rounded bg-[#111] px-3 py-2">
@@ -159,39 +164,61 @@ export default function Providers({
               )}
             </span>
           </div>
-          <p className="mt-3 text-xs text-ink-muted">
-            {managed
-              ? 'Managed by the m8s plugin. Provider credentials are configured outside this app.'
-              : connection?.account_id
-                ? `Account ${connection.account_id}`
-                : connection?.configured
-                  ? 'A provider key was detected on this device.'
-                  : 'Connect your account to find and rent GPU hardware.'}
-          </p>
-          {managed ? (
-            <Button className="mt-4" variant="quiet" disabled={busy} onClick={() => void load()}>
-              Refresh status
-            </Button>
-          ) : connection?.configured ? (
-            <div className="mt-4 flex flex-wrap gap-2">
-              <Button variant="quiet" disabled={busy} onClick={() => void action('verify')}>
-                Verify connection
-              </Button>
-              <Button variant="quiet" disabled={busy} onClick={() => setEditing(!editing)}>
-                Replace key
-              </Button>
-              <Button variant="quiet" disabled={busy} onClick={() => setConfirmDisconnect(true)}>
-                Disconnect
-              </Button>
-            </div>
+          {showForm ? (
+            <ProviderKeyForm
+              provider="Vast"
+              replacing={connection.configured}
+              busy={busy}
+              onGetKey={openKeys}
+              onSave={(value) => void action('save', value)}
+              onCancel={() => {
+                setEditing(false)
+                setError('')
+                onDismiss?.()
+              }}
+            />
           ) : (
-            <Button
-              className="mt-4"
-              disabled={busy || !connection}
-              onClick={() => setEditing(true)}
-            >
-              <KeyRound size={14} className="mr-2 inline" /> Connect Vast
-            </Button>
+            <>
+              <p className="mt-3 text-sm text-ink-muted">
+                {managed
+                  ? 'Managed by the m8s plugin. Your rental plan selects the account and key file. After setup, refresh the status here.'
+                  : connection?.account_id
+                    ? `Account ${connection.account_id}`
+                    : connection?.configured
+                      ? 'A provider key was detected on this device.'
+                      : 'Connect your account to browse GPUs. You’ll review the cost before renting.'}
+              </p>
+              {managed ? (
+                <Button
+                  className="mt-4"
+                  variant="quiet"
+                  disabled={busy}
+                  onClick={() => void load()}
+                >
+                  Refresh status
+                </Button>
+              ) : connection?.configured ? (
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <Button variant="quiet" disabled={busy} onClick={() => void action('verify')}>
+                    Verify connection
+                  </Button>
+                  <Button variant="quiet" disabled={busy} onClick={editKey}>
+                    Replace key
+                  </Button>
+                  <Button
+                    variant="quiet"
+                    disabled={busy}
+                    onClick={() => setConfirmDisconnect(true)}
+                  >
+                    Disconnect
+                  </Button>
+                </div>
+              ) : (
+                <Button className="mt-4" disabled={busy || !connection} onClick={editKey}>
+                  <KeyRound size={14} className="mr-2 inline" /> Connect Vast
+                </Button>
+              )}
+            </>
           )}
         </div>
         <div className="bg-panel p-4">
@@ -203,71 +230,10 @@ export default function Providers({
             </span>
           </div>
           <p className="mt-2 text-xs text-ink-muted">
-            Provider setup and GPU rentals are planned. No credentials needed yet.
+            Setup and rentals are unavailable. You don’t need to enter a key.
           </p>
         </div>
       </div>
-      {showForm && (
-        <form
-          className="mt-5 border-t border-edge pt-5"
-          onSubmit={(event) => {
-            event.preventDefault()
-            void action('save')
-          }}
-        >
-          <h3 className="font-semibold">Connect your Vast account</h3>
-          <p className="mt-2 text-sm text-ink-muted">
-            Create a Vast API key with access to your account and instance management, then paste it
-            here. Adding a key does not rent or charge anything.
-          </p>
-          <Button type="button" variant="quiet" className="my-4" onClick={() => void openKeys()}>
-            Get a Vast API key <ExternalLink size={14} className="ml-2 inline" />
-          </Button>
-          <label className="block text-sm" htmlFor="vast-api-key">
-            Vast API key
-          </label>
-          <input
-            id="vast-api-key"
-            name="vast-api-key"
-            type="password"
-            autoComplete="off"
-            spellCheck={false}
-            value={key}
-            onChange={(event) => setKey(event.target.value)}
-            disabled={busy}
-            maxLength={512}
-            placeholder="Paste your API key"
-            className="my-2 w-full rounded-(--radius-control) border border-edge bg-bg px-3 py-3 text-sm"
-          />
-          <p className="mb-4 text-xs text-ink-faint">
-            Stored in a private file on this device. Never shown again or saved in browser storage.
-            Managed rentals require a separate budget confirmation.
-          </p>
-          <div className="flex gap-3">
-            <Button type="submit" disabled={busy || !key.trim()}>
-              {busy ? (
-                <>
-                  <LoaderCircle size={14} className="mr-2 inline animate-spin" /> Verifying…
-                </>
-              ) : (
-                'Verify & connect'
-              )}
-            </Button>
-            <Button
-              type="button"
-              variant="quiet"
-              disabled={busy}
-              onClick={() => {
-                setEditing(false)
-                onDismiss?.()
-                setKey('')
-              }}
-            >
-              Cancel
-            </Button>
-          </div>
-        </form>
-      )}
       {confirmDisconnect && (
         <div className="mt-4 border-t border-edge pt-4">
           <p className="text-sm">
@@ -291,5 +257,84 @@ export default function Providers({
         </p>
       )}
     </section>
+  )
+}
+
+function ProviderKeyForm({
+  provider,
+  replacing,
+  busy,
+  onGetKey,
+  onSave,
+  onCancel,
+}: {
+  provider: string
+  replacing: boolean
+  busy: boolean
+  onGetKey: () => void
+  onSave: (value: string) => void
+  onCancel: () => void
+}) {
+  const [key, setKey] = useState('')
+  return (
+    <form
+      className="mt-4"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (busy || !key.trim()) return
+        setKey('')
+        onSave(key.trim())
+      }}
+    >
+      <h3 className="font-semibold">
+        {replacing ? `Replace your ${provider} key` : `Connect your ${provider} account`}
+      </h3>
+      <p className="mt-1 text-sm text-ink-muted">
+        Use a key with access to your account and instance management. Connecting is free.
+      </p>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+        <label className="text-sm font-medium" htmlFor="provider-api-key">
+          {provider} API key
+        </label>
+        <button
+          type="button"
+          disabled={busy}
+          className="inline-flex items-center gap-1 text-sm font-semibold text-accent hover:underline"
+          onClick={onGetKey}
+        >
+          Get a {provider} API key <ExternalLink size={14} aria-hidden />
+        </button>
+      </div>
+      <input
+        id="provider-api-key"
+        type="password"
+        autoComplete="off"
+        spellCheck={false}
+        value={key}
+        onChange={(event) => setKey(event.target.value)}
+        disabled={busy}
+        maxLength={512}
+        placeholder="Paste your API key"
+        aria-describedby="key-storage"
+        className="my-2 w-full rounded-(--radius-control) border border-edge bg-bg px-3 py-3 text-sm"
+      />
+      <p id="key-storage" className="mb-4 text-xs text-ink-muted">
+        m8s saves the verified key in a private file on this Mac.
+      </p>
+      <div className="flex flex-wrap gap-3">
+        <Button type="submit" disabled={busy || !key.trim()}>
+          {busy ? (
+            <>
+              <LoaderCircle size={14} className="mr-2 inline animate-spin" /> Verifying…
+            </>
+          ) : (
+            'Verify & connect'
+          )}
+        </Button>
+        <Button type="button" variant="quiet" disabled={busy} onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </form>
   )
 }

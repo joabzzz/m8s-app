@@ -1,5 +1,6 @@
-//! Explicit, single-attempt desktop adapter for m8s's certified demo owner.
+//! Explicit, single-attempt desktop adapter for certified m8s or explicit stock token-only v0.
 //! No provider credentials, signing keys, shell commands or CREATE retries.
+mod operator;
 use crate::state::AppState;
 use axum::{
     Json,
@@ -18,10 +19,82 @@ use std::{
 };
 use tokio::sync::Mutex;
 
-pub const MODEL: &str =
-    "unsloth/Qwen3.8-27B-GGUF@4ca720788d1e01f1bff70c033e0d0028fd02e502:UD-Q4_K_M";
+const MODEL: &str = "unsloth/Qwen3.8-27B-GGUF@4ca720788d1e01f1bff70c033e0d0028fd02e502:UD-Q4_K_M";
 const RESPONSE_MODEL: &str =
     "local-gguf/sha256-7756e8943d5ec98b1cd76895d33d20b8c8bf7609a71540fc9b6fa512bdedd0de";
+#[derive(Clone, Copy)]
+struct Profile {
+    name: &'static str,
+    tier: &'static str,
+    request: &'static str,
+    response: &'static str,
+}
+const QWEN: Profile = Profile {
+    name: "Qwen 27B",
+    tier: "qwen38-27b",
+    request: MODEL,
+    response: RESPONSE_MODEL,
+};
+const GLIMMER: Profile = Profile {
+    name: "Muse Glimmer 30B",
+    tier: "glimmer-30b",
+    request: "meta-models/Muse-Glimmer-30B-GGUF@70bf1b61ac09f91b24d39038091b41c582bc5d7a:Q4_K_M",
+    response: "meta-models/Muse-Glimmer-30B-GGUF:Q4_K_M",
+};
+fn profile(plan: &Value) -> anyhow::Result<Profile> {
+    anyhow::ensure!(plan["schema"] == "m8s.vast-demo/v1", ERROR);
+    let selected = match plan["model"].as_str() {
+        Some("glimmer-30b") => GLIMMER,
+        Some("qwen3.8-27b") => QWEN,
+        _ => anyhow::bail!(ERROR),
+    };
+    anyhow::ensure!(plan["tier"] == selected.tier, ERROR);
+    Ok(selected)
+}
+
+// Use Goose's OpenAI adapter with the bounded, redirect-free owner transport.
+// No extensions, fallback model, background requests or tool execution.
+fn goose_request(profile: Profile, history: &[Value], text: &str) -> anyhow::Result<Value> {
+    use goose_providers::{
+        conversation::message::Message, formats::openai::create_request, images::ImageFormat,
+        model::ModelConfig,
+    };
+    let mut turns = Vec::new();
+    for turn in history {
+        let message = match turn["role"].as_str() {
+            Some("user") => Message::user(),
+            Some("assistant") => Message::assistant(),
+            _ => anyhow::bail!(ERROR),
+        };
+        turns.push(
+            message.with_text(
+                turn["content"]
+                    .as_str()
+                    .ok_or_else(|| anyhow::anyhow!(ERROR))?,
+            ),
+        );
+    }
+    turns.push(Message::user().with_text(text));
+    let mut body = create_request(
+        &ModelConfig::new(profile.request),
+        "Answer briefly in plain language.",
+        &turns,
+        &[],
+        &ImageFormat::OpenAi,
+        false,
+    )?;
+    anyhow::ensure!(body["model"] == profile.request, ERROR);
+    body["stream"] = json!(false);
+    if profile.tier == GLIMMER.tier {
+        body["max_tokens"] = json!(512);
+        body["reasoning_effort"] = json!("low");
+    } else {
+        body["max_tokens"] = json!(256);
+        body["temperature"] = json!(0.3);
+        body["chat_template_kwargs"] = json!({"enable_thinking": false});
+    }
+    Ok(body)
+}
 const ERROR: &str = "Compute unavailable; retained state is not proof of removal";
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -41,6 +114,8 @@ struct Owner {
     expires_at: i64,
 }
 pub struct Compute {
+    operator: Option<operator::Operator>,
+    profile: Profile,
     config: Config,
     attempt: PathBuf,
     cap: u64,
@@ -87,33 +162,52 @@ fn allowance(plan: &Value) -> anyhow::Result<u64> {
         .checked_sub(baseline)
         .filter(|n| (1..=5_000_000).contains(n))
         .ok_or_else(|| anyhow::anyhow!(ERROR))?;
+    Ok(cap)
+}
+fn executable(path: &Path) -> anyhow::Result<()> {
+    anyhow::ensure!(path.is_absolute() && path.canonicalize()? == path, ERROR);
+    let m = path.metadata()?;
     anyhow::ensure!(
-        plan["model"] == "qwen3.8-27b"
-            && plan["tier"] == "qwen38-27b"
-            && plan["schema"] == "m8s.vast-demo/v1",
+        m.is_file()
+            && m.uid() == unsafe { libc::geteuid() }
+            && m.mode() & 0o7022 == 0
+            && m.mode() & 0o111 != 0,
         ERROR
     );
-    Ok(cap)
+    Ok(())
 }
 impl Compute {
     pub fn from_env() -> anyhow::Result<Option<Arc<Self>>> {
-        let Some(path) = std::env::var_os("M8S_DESKTOP_CONFIG") else {
-            return Ok(None);
+        let (config, plan, operator) = if std::env::var("M8S_GLIMMER").as_deref() == Ok("1") {
+            let plugin = std::env::var_os("M8S_PLUGIN").ok_or_else(|| anyhow::anyhow!(ERROR))?;
+            anyhow::ensure!(std::env::var_os("M8S_DESKTOP_CONFIG").is_none(), ERROR);
+            let plan_path = PathBuf::from(
+                std::env::var_os("M8S_V0_PLAN").ok_or_else(|| anyhow::anyhow!(ERROR))?,
+            );
+            let plan = read_private(&plan_path)?;
+            let operator =
+                operator::Operator::load(PathBuf::from(plugin), plan_path, plan.clone())?;
+            let config = Config {
+                cli: PathBuf::from(
+                    std::env::var_os("M8S_CLI").ok_or_else(|| anyhow::anyhow!(ERROR))?,
+                ),
+                control_directory: PathBuf::from(
+                    plan["control_directory"]
+                        .as_str()
+                        .ok_or_else(|| anyhow::anyhow!(ERROR))?,
+                ),
+            };
+            (config, plan, Some(operator))
+        } else {
+            let Some(path) = std::env::var_os("M8S_DESKTOP_CONFIG") else {
+                return Ok(None);
+            };
+            let config: Config = serde_json::from_value(read_private(Path::new(&path))?)?;
+            let plan = read_private(&config.control_directory.join("launch-plan.json"))?;
+            anyhow::ensure!(plan.get("token_target").is_none(), ERROR);
+            (config, plan, None)
         };
-        let config: Config = serde_json::from_value(read_private(Path::new(&path))?)?;
-        anyhow::ensure!(
-            config.cli.is_absolute() && config.cli.canonicalize()? == config.cli,
-            ERROR
-        );
-        let m = std::fs::metadata(&config.cli)?;
-        anyhow::ensure!(
-            m.is_file()
-                && m.uid() == unsafe { libc::geteuid() }
-                && m.mode() & 0o022 == 0
-                && m.mode() & 0o111 != 0,
-            ERROR
-        );
-        let plan = read_private(&config.control_directory.join("launch-plan.json"))?;
+        executable(&config.cli)?;
         anyhow::ensure!(
             plan["control_directory"].as_str() == config.control_directory.to_str(),
             ERROR
@@ -131,6 +225,8 @@ impl Compute {
             .timeout(Duration::from_secs(65))
             .build()?;
         Ok(Some(Arc::new(Self {
+            operator,
+            profile: profile(&plan)?,
             config,
             attempt,
             cap,
@@ -147,17 +243,21 @@ impl Compute {
         })))
     }
     pub async fn request_down(&self) -> anyhow::Result<()> {
+        let _guard = self.action.lock().await;
         self.command("down").await?;
         Ok(())
     }
     async fn command(&self, verb: &str) -> anyhow::Result<Value> {
+        if let Some(operator) = &self.operator {
+            return operator.action(self, verb).await;
+        }
         let mut command = tokio::process::Command::new(&self.config.cli);
         command
             .arg("--socket")
             .arg(self.config.control_directory.join("control.sock"))
             .arg(verb);
         if verb == "up" {
-            command.arg("qwen38-27b");
+            command.arg(self.profile.tier);
         }
         command.arg("--json").env_clear().kill_on_drop(true);
         let output = tokio::time::timeout(Duration::from_secs(8), command.output()).await??;
@@ -197,6 +297,9 @@ impl Compute {
         bounded_json(response).await
     }
     async fn snapshot(&self) -> anyhow::Result<Value> {
+        if let Some(operator) = &self.operator {
+            return operator.snapshot(self).await;
+        }
         let response = self.command("logs").await?;
         let events: Vec<&str> = response["events"]
             .as_array()
@@ -253,17 +356,17 @@ impl Compute {
                 let models = self.get_json(owner.api_port, "/v1/models").await?;
                 if models["data"]
                     .as_array()
-                    .is_some_and(|rows| rows.iter().any(|r| r["id"] == MODEL))
+                    .is_some_and(|rows| rows.iter().any(|r| r["id"] == self.profile.request))
                 {
                     stage = "ready";
                 }
             }
         }
         Ok(
-            json!({"enabled":true,"stage":stage,"cap_micro_usd":self.cap,"model":"Qwen 27B","node":node,"expires_at":expires_at}),
+            json!({"enabled":true,"stage":stage,"cap_micro_usd":self.cap,"model":self.profile.name,"node":node,"expires_at":expires_at}),
         )
     }
-    async fn completion(&self, text: &str) -> anyhow::Result<String> {
+    async fn completion(&self, text: &str) -> anyhow::Result<(String, Value)> {
         anyhow::ensure!(
             !text.trim().is_empty() && text.len() <= 2048,
             "Keep the demo prompt below 2048 bytes"
@@ -282,29 +385,57 @@ impl Compute {
                 <= 3000,
             "Demo conversation is full; finish this bounded session"
         );
-        anyhow::ensure!(self.snapshot().await?["stage"] == "ready", ERROR);
-        let (owner, _) = self.owner().await?;
-        let mut messages = history.clone();
-        messages.push(json!({"role":"user","content":text}));
-        let body = json!({"model":MODEL,"messages":messages,"stream":false,"max_tokens":256,"temperature":0.3,"chat_template_kwargs":{"enable_thinking":false}});
-        let remaining = (owner.expires_at - chrono::Utc::now().timestamp()).clamp(1, 60) as u64;
+        let before = self.snapshot().await?;
+        anyhow::ensure!(before["stage"] == "ready", ERROR);
+        let (port, model) = if let Some(operator) = &self.operator {
+            operator.endpoint(self).await?
+        } else {
+            (self.owner().await?.0.api_port, self.profile.request)
+        };
+        let mut body = goose_request(self.profile, &history, text)?;
+        body["model"] = json!(model);
+        let remaining = before["expires_at"]
+            .as_i64()
+            .ok_or_else(|| anyhow::anyhow!(ERROR))?
+            - chrono::Utc::now().timestamp();
+        anyhow::ensure!(remaining > 0, ERROR);
         let response = self
             .http
-            .post(format!(
-                "http://127.0.0.1:{}/v1/chat/completions",
-                owner.api_port
-            ))
-            .timeout(Duration::from_secs(remaining))
+            .post(format!("http://127.0.0.1:{}/v1/chat/completions", port))
+            .timeout(Duration::from_secs(remaining.min(60) as u64))
             .json(&body)
             .send()
             .await?
             .error_for_status()?;
         let value = bounded_json(response).await?;
-        let answer = checked_answer(&value)?;
+        let answer = checked_answer(&value, self.profile)?;
+        if self.operator.is_some() {
+            let after = self.snapshot().await?;
+            anyhow::ensure!(
+                after["stage"] == "ready" && before["node_id"] == after["node_id"],
+                ERROR
+            );
+        }
         history.push(json!({"role":"user","content":text}));
         history.push(json!({"role":"assistant","content":answer}));
-        Ok(answer.to_string())
+        Ok((answer, completion_metadata(&value, self.profile)))
     }
+}
+
+// A buffered response arrives in one delta. Only native timings can measure decode.
+fn completion_metadata(value: &Value, profile: Profile) -> Value {
+    let mut response = json!({"model":profile.response});
+    if let (Some(n), Some(ms)) = (
+        value["timings"]["predicted_n"].as_u64(),
+        value["timings"]["predicted_ms"].as_f64(),
+    ) && (1..=512).contains(&n)
+        && ms.is_finite()
+        && (1.0..=60000.0).contains(&ms)
+    {
+        response["usage"] = json!({"output_tokens": n});
+        response["timings"] = json!({"decode_time_ms": ms});
+    }
+    response
 }
 fn verified_owner(o: &Owner, v: &Value) -> bool {
     v["node_id"] == o.node_id
@@ -316,15 +447,18 @@ fn verified_owner(o: &Owner, v: &Value) -> bool {
         && v["is_host"] == false
         && v["llama_ready"] == false
 }
-fn checked_answer(v: &Value) -> anyhow::Result<&str> {
+fn checked_answer(v: &Value, profile: Profile) -> anyhow::Result<String> {
     anyhow::ensure!(
-        v["model"] == RESPONSE_MODEL && v["choices"][0]["finish_reason"] == "stop",
-        "Response did not confirm the pinned Qwen model and a complete answer"
+        v["model"] == profile.response
+            && v["choices"].as_array().is_some_and(|v| v.len() == 1)
+            && v["error"].is_null()
+            && v["choices"][0]["message"]["role"] == "assistant"
+            && v["choices"][0]["message"]["tool_calls"].is_null()
+            && v["choices"][0]["finish_reason"] == "stop",
+        "Response did not confirm the pinned model and a complete answer"
     );
-    let text = v["choices"][0]["message"]["content"]
-        .as_str()
-        .filter(|s| !s.trim().is_empty() && s.len() <= 8192)
-        .ok_or_else(|| anyhow::anyhow!(ERROR))?;
+    let text = goose_providers::formats::openai::response_to_message(v)?.as_concat_text();
+    anyhow::ensure!(!text.trim().is_empty() && text.len() <= 8192, ERROR);
     Ok(text)
 }
 async fn bounded_json(mut response: reqwest::Response) -> anyhow::Result<Value> {
@@ -348,7 +482,7 @@ pub async fn status(State(state): State<Arc<AppState>>) -> Response {
     };
     match compute.snapshot().await {
         Ok(v) => Json(v).into_response(),
-        Err(_) => Json(json!({"enabled":true,"stage":"uncertain","cap_micro_usd":compute.cap,"model":"Qwen 27B","node":null,"expires_at":null})).into_response(),
+        Err(_) => Json(json!({"enabled":true,"stage":"uncertain","cap_micro_usd":compute.cap,"model":compute.profile.name,"token_only":compute.operator.is_some(),"node":null,"expires_at":null})).into_response(),
     }
 }
 async fn action(state: &AppState, headers: HeaderMap, verb: &str) -> Response {
@@ -392,8 +526,8 @@ pub async fn down(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Res
 pub async fn chat(compute: &Compute, text: &str) -> Response {
     use axum::response::sse::{Event, Sse};
     let frames = match compute.completion(text).await {
-        Ok(answer) => vec![Event::default().event("response.output_text.delta").data(json!({"type":"response.output_text.delta","delta":answer}).to_string()), Event::default().event("response.completed").data(json!({"type":"response.completed","response":{"model":RESPONSE_MODEL}}).to_string()), Event::default().data("[DONE]")],
-        Err(_) => vec![Event::default().event("error").data(json!({"type":"error","message":"Qwen reply unavailable or unverified. The rental deadline and cleanup remain active."}).to_string()), Event::default().data("[DONE]")],
+        Ok((answer, metadata)) => vec![Event::default().event("response.output_text.delta").data(json!({"type":"response.output_text.delta","delta":answer}).to_string()), Event::default().event("response.completed").data(json!({"type":"response.completed","response":metadata}).to_string()), Event::default().data("[DONE]")],
+        Err(_) => vec![Event::default().event("error").data(json!({"type":"error","message":"Model reply unavailable or unverified. The rental deadline and cleanup remain active."}).to_string()), Event::default().data("[DONE]")],
     };
     Sse::new(futures_util::stream::iter(
         frames.into_iter().map(Ok::<_, std::convert::Infallible>),
@@ -440,6 +574,8 @@ mod tests {
         std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o700)).unwrap();
         std::fs::write(root.join("launch-claimed"), b"claimed").unwrap();
         let c = Compute {
+            operator: None,
+            profile: QWEN,
             config: Config {
                 cli,
                 control_directory: root.clone(),
@@ -472,13 +608,55 @@ mod tests {
     }
     #[test]
     fn responses_cannot_substitute_auto_or_incomplete_output() {
-        let mut v = json!({"model":RESPONSE_MODEL,"choices":[{"finish_reason":"stop","message":{"content":"A mesh connects nodes."}}]});
-        assert!(checked_answer(&v).is_ok());
+        let mut v = json!({"model":RESPONSE_MODEL,"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"A mesh connects nodes."}}]});
+        assert!(checked_answer(&v, QWEN).is_ok());
         v["model"] = json!("auto");
-        assert!(checked_answer(&v).is_err());
+        assert!(checked_answer(&v, QWEN).is_err());
         v["model"] = json!(RESPONSE_MODEL);
         v["choices"][0]["finish_reason"] = json!("length");
-        assert!(checked_answer(&v).is_err());
+        assert!(checked_answer(&v, QWEN).is_err());
+    }
+    #[test]
+    fn buffered_chat_only_reports_native_decode_timings() {
+        let mut v = json!({"timings":{"predicted_n":84,"predicted_ms":2000.0}});
+        let event = completion_metadata(&v, GLIMMER);
+        assert_eq!(event["usage"]["output_tokens"], 84);
+        assert_eq!(event["timings"]["decode_time_ms"], 2000.0);
+        v["timings"]["predicted_ms"] = json!(0);
+        assert!(completion_metadata(&v, GLIMMER).get("usage").is_none());
+        assert!(
+            completion_metadata(&json!({}), GLIMMER)
+                .get("timings")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn glimmer_through_goose_requires_exact_pins_and_preserves_turns() {
+        let mut plan =
+            json!({"schema":"m8s.vast-demo/v1","model":"glimmer-30b","tier":"glimmer-30b"});
+        let selected = profile(&plan).unwrap();
+        plan["tier"] = json!("qwen38-27b");
+        assert!(profile(&plan).is_err());
+        let body = goose_request(
+            selected,
+            &[
+                json!({"role":"user","content":"hello"}),
+                json!({"role":"assistant","content":"hi"}),
+            ],
+            "follow up",
+        )
+        .unwrap();
+        assert_eq!(body["model"], GLIMMER.request);
+        assert_eq!(body["messages"][2]["role"], "assistant");
+        assert!(body["messages"][3].to_string().contains("follow up"));
+        assert!(body.get("tools").is_none());
+        assert_eq!(body["stream"], false);
+        let mut reply = json!({"model":GLIMMER.response,"choices":[{"finish_reason":"stop","message":{"role":"assistant","reasoning_content":"private","content":"Hello!"}}]});
+        assert_eq!(checked_answer(&reply, selected).unwrap(), "Hello!");
+        assert!(checked_answer(&reply, QWEN).is_err());
+        reply["choices"][0]["message"]["tool_calls"] = json!([{}]);
+        assert!(checked_answer(&reply, selected).is_err());
     }
     #[test]
     fn certificates_and_model_free_role_must_match() {
