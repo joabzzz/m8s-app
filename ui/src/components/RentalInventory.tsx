@@ -162,7 +162,9 @@ export default function RentalInventory({
                 </p>
               )}
               {(count(rental.worker_status.download_restart_count) ?? 0) > 0 && (
-                <p className="mt-1">Model download recovery attempted once. Original rental deadline applies.</p>
+                <p className="mt-1">
+                  Model download recovery attempted once. Original rental deadline applies.
+                </p>
               )}
               {(count(rental.worker_status.runtime_error_count) ?? 0) > 0 && (
                 <p className="mt-1 text-warn" role="status">
