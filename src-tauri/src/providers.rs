@@ -357,8 +357,38 @@ pub(crate) fn generated_plan() -> anyhow::Result<Value> {
     plan["policy"]["baseline"]["initial_period"] = json!({"id":start.format("%Y-%m").to_string(),"starts_at":start.timestamp(),"ends_at":end.timestamp()});
     plan["policy"]["valid_from"] = json!(now.timestamp() - 1);
     plan["policy"]["valid_until"] = json!((now.timestamp() + 86400).min(end.timestamp()));
+    retain_attempt_image(&dir, &mut plan)?;
     Ok(plan)
 }
+
+// Reconstructing a managed profile after an upgrade must not compare the
+// original receipt to a newer default. Only recover the image, never budget,
+// credentials or paths. A missing binding leaves removal unconfirmed while
+// keeping the control directory available for a down request.
+fn retain_attempt_image(dir: &Path, plan: &mut Value) -> anyhow::Result<()> {
+    if !dir.join("desktop-intent.json").try_exists()? {
+        return Ok(());
+    }
+    let original = rentals::private_read(&dir.join("attached-plan.json")).ok();
+    let image = original
+        .as_ref()
+        .filter(|saved| {
+            [
+                "schema",
+                "owner",
+                "expected_account_id",
+                "control_directory",
+                "directory",
+            ]
+            .iter()
+            .all(|key| saved[*key] == plan[*key])
+        })
+        .and_then(|saved| saved["image"].as_str())
+        .filter(|image| !image.is_empty());
+    plan["image"] = json!(image);
+    Ok(())
+}
+
 pub(crate) fn setup_without_plan_allowed() -> bool {
     matches!(settings(), Ok(None))
         || settings().is_ok_and(|v| v.is_some_and(|v| v["disabled"] == true))
@@ -409,6 +439,38 @@ pub async fn open_page(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn fresh_managed_plan_pins_certified_worker_and_retains_consumed_image() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().canonicalize().unwrap();
+        let mut plan: Value = serde_json::from_str(include_str!("managed-plan.json")).unwrap();
+        plan["control_directory"] = json!(dir);
+        plan["directory"] = json!(dir.join("attempt"));
+        plan["expected_account_id"] = json!(42);
+        retain_attempt_image(&dir, &mut plan).unwrap();
+        assert_eq!(plan["model"], "qwen3.8-27b");
+        assert!(plan.get("token_target").is_none());
+        assert_eq!(
+            plan["image"],
+            "ghcr.io/joabzzz/m8s-prototype@sha256:b66520030b5c1219aed9f3f156a237ded7271f6242bb5253a94aa2a6083e0d24"
+        );
+
+        let mut saved = plan.clone();
+        saved["image"] = json!(
+            "ghcr.io/joabzzz/m8s-prototype@sha256:5266fe6e7e824cd4e343b084d74c9b251cdec130d12b72fbb8349f940f8048a6"
+        );
+        saved["credential_file"] = json!("/previous/key");
+        rentals::write_new(&dir.join("desktop-intent.json"), &json!({})).unwrap();
+        retain_attempt_image(&dir, &mut plan).unwrap();
+        assert!(plan["image"].is_null());
+        rentals::write_new(&dir.join("attached-plan.json"), &saved).unwrap();
+        retain_attempt_image(&dir, &mut plan).unwrap();
+        assert_eq!(plan["image"], saved["image"]);
+        assert_ne!(plan["credential_file"], saved["credential_file"]);
+        plan["expected_account_id"] = json!(43);
+        retain_attempt_image(&dir, &mut plan).unwrap();
+        assert!(plan["image"].is_null());
+    }
     #[test]
     fn plugin_read_failure_is_not_missing_configuration() {
         for result in [Err(anyhow::anyhow!("busy")), Ok(json!({}))] {

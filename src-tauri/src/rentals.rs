@@ -480,7 +480,11 @@ pub async fn remove(
 fn confirmed_removed(receipt: &Value, node: &Value, plan: &Value) -> bool {
     receipt["schema"] == "m8s.vast-removal/v1"
         && receipt["provider_confirmed_absent"] == true
+        && plan["image"].as_str().is_some_and(|s| !s.is_empty())
         && receipt["image"] == plan["image"]
+        && node
+            .get("image")
+            .is_none_or(|image| *image == plan["image"])
         && receipt["creator_account_id"] == plan["expected_account_id"]
         && receipt["instance_id"]
             .as_u64()
@@ -579,6 +583,13 @@ mod tests {
         let node = json!({"instance_id":8});
         let receipt = json!({"schema":"m8s.vast-removal/v1","provider_confirmed_absent":true,"image":"sha256:fixture","creator_account_id":7,"instance_id":8});
         assert!(confirmed_removed(&receipt, &node, &plan));
+        let mut missing = plan.clone();
+        missing["image"] = Value::Null;
+        let mut incomplete = receipt.clone();
+        incomplete["image"] = Value::Null;
+        assert!(!confirmed_removed(&incomplete, &node, &missing));
+        let other = json!({"instance_id":8,"image":"other"});
+        assert!(!confirmed_removed(&receipt, &other, &plan));
         for (field, value) in [
             ("instance_id", json!(9)),
             ("creator_account_id", json!(8)),
