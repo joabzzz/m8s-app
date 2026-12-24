@@ -5,11 +5,15 @@ one RTX 3090 at $0.217/hour including disk, plus transfer. Cold setup took
 8 min 44 s. The Goose replies took 7.35 s and 2.62 s. Two additional timed
 requests measured 18.1 and 17.8 tokens/s. The Mac measured about 12.9 tokens/s.
 The recording shortens setup and idle waits. Its response times are real.
-The recording predates the updated launch screen and its sample price.
+The recording predates the current jellyfish logo and launch screen.
 
 ![Run AI on demand, with a button to try Muse Glimmer 30B](docs/assets/glimmer/launch.png)
 
-[Mobile layout](docs/assets/glimmer/launch-mobile.png) · [Live chat](docs/assets/glimmer/chat.png) · [Session ended](docs/assets/glimmer/removed.png)
+[Mobile layout](docs/assets/glimmer/launch-mobile.png) · [Loading](docs/assets/glimmer/loading.png) · [Chat](docs/assets/glimmer/chat-replay.png) · [Session ended](docs/assets/glimmer/removed-replay.png)
+
+These views use a simulated provider and replay the earlier RTX 3090 conversation.
+The original captures show the [live chat](docs/assets/glimmer/chat.png) and
+[confirmed removal](docs/assets/glimmer/removed.png).
 
 ## Start on this Mac
 

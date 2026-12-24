@@ -83,7 +83,7 @@ For the live shortcut, keep a private file named `.env` beside the two checkout 
 
 ![Glimmer launch screen showing the paid action and automatic stop time](assets/glimmer/launch.png)
 
-The worker downloads the model after boot. Chat opens after a test reply. Choose **End session** and wait for **GPU removed · provider confirmed**. See the [live chat](assets/glimmer/chat.png) and [confirmed removal](assets/glimmer/removed.png) from the earlier RTX 3090 test.
+The worker downloads the model after boot. Chat opens after a test reply. Choose **End session** and wait for **GPU removed · provider confirmed**. The updated [chat](assets/glimmer/chat-replay.png) and [removal](assets/glimmer/removed-replay.png) screenshots replay the earlier RTX 3090 session. [View the original recording](assets/glimmer-demo.mp4).
 
 ## Adding another provider
 

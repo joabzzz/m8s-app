@@ -39,6 +39,7 @@
   flex-wrap: wrap;
 }
 .compute .brand {
+  gap: 6px;
   font-size: 24px;
   font-weight: 700;
   letter-spacing: -1.3px;
@@ -46,7 +47,7 @@
 .compute svg {
   flex-shrink: 0;
 }
-.compute .brand svg,
+.compute .brand .mesh-mark,
 .compute .session-info > svg,
 .compute .limit svg,
 .compute .wave {

@@ -19,7 +19,8 @@ export interface ComputeStatus {
 
 const Wave = memo(function Wave() {
   return (
-    <svg className="wave" viewBox="0 0 640 154" aria-hidden>
+    // The crests and troughs span y = -13.72 … 148.97. Keep both clear of the frame.
+    <svg className="wave" viewBox="0 -22 640 180" aria-hidden>
       {Array.from({ length: 44 }, (_, i) => {
         const t = i / 43
         const points = Array.from({ length: 161 }, (_, j) => {
