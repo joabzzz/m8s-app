@@ -72,7 +72,7 @@ test('Glimmer auto-opens, waits for inference and retains stop until removal', a
   await expect(page.getByText(/\$0.22\/hr \+ transfer/)).toBeVisible()
   const launch = page.getByRole('button', { name: 'Try Muse Glimmer 30B' })
   await expect(launch).toHaveAccessibleDescription(/Starts a paid session/)
-  await expect(page.locator('.brand .mesh-mark')).toHaveCSS('mask-image', /url\(/)
+  await expect(page.locator('.brand svg')).toBeVisible()
   await checkWaveFrame(page)
   await page.screenshot({ path: test.info().outputPath('launch.png') })
   await page.setViewportSize({ width: 390, height: 844 })
