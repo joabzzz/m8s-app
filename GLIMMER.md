@@ -5,7 +5,11 @@ one RTX 3090 at $0.217/hour including disk, plus transfer. Cold setup took
 8 min 44 s. The Goose replies took 7.35 s and 2.62 s. Two additional timed
 requests measured 18.1 and 17.8 tokens/s. The Mac measured about 12.9 tokens/s.
 The recording shortens setup and idle waits. Its response times are real.
-The current launcher also shows a sample rate before booking.
+The recording predates the updated launch screen and its sample price.
+
+![Run AI on demand, with a button to try Muse Glimmer 30B](docs/assets/glimmer/launch.png)
+
+[Mobile layout](docs/assets/glimmer/launch-mobile.png) · [Live chat](docs/assets/glimmer/chat.png) · [Session ended](docs/assets/glimmer/removed.png)
 
 ## Start on this Mac
 
@@ -17,7 +21,7 @@ the key into the terminal, chat, or a recording.
 
 1. Opening the app checks the funded account and starts a dedicated, passive
    Mesh client on this Mac. It does not book anything.
-2. **Start GPU** authorizes one attempt with a $1.50 all-in allowance. The app
+2. **Try Muse Glimmer 30B** authorizes one attempt with a $1.50 all-in allowance. The app
    compares eligible single RTX 3090 offers including disk and a conservative
    traffic reserve. The plugin gets a fresh quote for that machine. The
    controller checks the full allowance against available credit, requires
@@ -46,9 +50,16 @@ liabilities or concurrent account activity.
 
 ## Rehearse without a rental
 
-Open [the standalone simulation](ui/glimmer.html). It is labeled, runs offline,
-and uses scripted replies. Rebuild with `npm --prefix ui run preview:glimmer`.
-The paid app never imports the simulated backend.
+Build the preview from the repository root and open it on your Mac.
+
+```sh
+npm --prefix ui ci
+npm --prefix ui run preview:glimmer
+open ui/glimmer.html
+```
+
+The simulation runs offline and uses scripted replies. It needs no provider
+credentials or plugin. The paid app never imports the simulated backend.
 
 ## Set up another Apple Silicon checkout
 

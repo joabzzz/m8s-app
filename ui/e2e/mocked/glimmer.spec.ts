@@ -22,6 +22,7 @@ test('Glimmer auto-opens, waits for inference and retains stop until removal', a
           cap_micro_usd: 1500000,
           token_only: true,
           session_minutes: 25,
+          example_hourly_micro_usd: 216826,
           cache_bytes: 1200000000,
         })
       if (String(input).startsWith('/app/compute/')) {
@@ -37,11 +38,19 @@ test('Glimmer auto-opens, waits for inference and retains stop until removal', a
     }
   })
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'Muse Glimmer 30B' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Run AI on demand' })).toBeVisible()
   await expect(page.getByText(/\$1.50 session cap/)).toBeVisible()
   await expect(page.getByText(/Auto-stop after 25 min/)).toBeVisible()
   await expect(page.getByText(/provider can read/)).toBeVisible()
-  await page.getByRole('button', { name: 'Start GPU' }).click()
+  await expect(page.getByText(/\$0.22\/hr \+ transfer/)).toBeVisible()
+  const launch = page.getByRole('button', { name: 'Try Muse Glimmer 30B' })
+  await expect(launch).toHaveAccessibleDescription(/Starts a paid session/)
+  await page.screenshot({ path: test.info().outputPath('launch.png') })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(launch).toBeInViewport()
+  await page.screenshot({ path: test.info().outputPath('launch-mobile.png') })
+  await page.setViewportSize({ width: 1100, height: 720 })
+  await launch.click()
   await expect(page.getByText(/1.2 GB cached/)).toBeVisible()
   await expect(page.locator('textarea')).toHaveCount(0)
   const stage = (value: string) =>

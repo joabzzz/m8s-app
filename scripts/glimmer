@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Open the Glimmer desktop with a fresh, isolated, capped session. Only Start GPU rents."""
+"""Open the Glimmer desktop with a fresh, isolated, capped session. Select Try Muse Glimmer 30B to rent a GPU."""
 import argparse
 import datetime as dt
 import fcntl
@@ -176,7 +176,7 @@ def main():
         if read(port, '/app/compute')['stage'] != 'idle':
             sys.exit('Check the plugin and private session configuration.')
         url = f'http://127.0.0.1:{port}/'
-        print(f'Open {url} — Start GPU authorizes one session up to $1.50. Ctrl-C requests removal.', flush=True)
+        print(f'Open {url} — Try Muse Glimmer 30B authorizes one session up to $1.50. Ctrl-C requests removal.', flush=True)
         if not args.no_browser:
             webbrowser.open(url)
         while app_child.poll() is None and client.poll() is None:

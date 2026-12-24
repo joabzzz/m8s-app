@@ -118,7 +118,8 @@
   background: var(--color-accent-hover);
 }
 .compute .terms {
-  color: #606060;
+  font-weight: 550;
+  color: var(--color-ink);
   font-size: 13px;
   margin-top: 15px;
 }

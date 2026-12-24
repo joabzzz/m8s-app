@@ -123,7 +123,7 @@ export default function Glimmer({
     }
   }
   const title = {
-    idle: model,
+    idle: 'Run AI on demand',
     provisioning: 'Starting your GPU',
     loading: 'Loading ' + model,
     ready: model + ' is ready',
@@ -132,7 +132,7 @@ export default function Glimmer({
     uncertain: 'GPU status unknown',
   }[stage]
   const detail = {
-    idle: 'Ask Goose a question on a rented GPU. We’ll pick the lowest estimated session cost.',
+    idle: 'm8s finds a low-cost GPU, loads the model, and opens a chat on your Mac.',
     provisioning: 'Vast is preparing the worker. This can take a few minutes.',
     loading: preview
       ? 'Simulating model setup…'
@@ -174,34 +174,33 @@ export default function Glimmer({
       {stage === 'idle' ? (
         <main className="launch">
           <Wave />
-          <p className="gpu-label">Dedicated GPU</p>
-          <h1>{model}</h1>
+          <p className="gpu-label">GPU rental</p>
+          <h1>{title}</h1>
           <p>{detail}</p>
           <button
             className="start"
             data-testid="add-compute"
+            aria-describedby="session-terms"
             disabled={busy || !!error}
             onClick={() => void act('up')}
           >
-            {busy ? 'Finding a GPU…' : preview ? 'Simulate launch' : 'Start GPU'}
+            {busy ? 'Finding a GPU…' : `Try ${model}`}
             <ArrowUpRight size={19} />
           </button>
-          <p className="terms">
-            RTX 3090 · 24 GB · Vast.ai ·{' '}
+          <p className="terms" id="session-terms">
+            {preview ? 'Simulated session · No charges' : 'Starts a paid session'} ·{' '}
             {status.session_minutes
               ? `Auto-stop after ${status.session_minutes} min`
               : 'Automatic shutdown'}
           </p>
-          {status.example_hourly_micro_usd && (
-            <p className="trust">
-              Sample rate ${(status.example_hourly_micro_usd / 1e6).toFixed(2)}/hr including disk,
-              plus transfer. Prices refresh at launch.
-            </p>
-          )}
+          <p className="trust">
+            Vast.ai · RTX 3090 · 24 GB
+            {status.example_hourly_micro_usd
+              ? ` · ~$${(status.example_hourly_micro_usd / 1e6).toFixed(2)}/hr + transfer`
+              : ''}
+          </p>
           {status.token_only && (
-            <p className="trust">
-              Token-only access. The GPU provider can read your prompts and replies.
-            </p>
+            <p className="trust">The GPU provider can read your prompts and replies.</p>
           )}
         </main>
       ) : (
