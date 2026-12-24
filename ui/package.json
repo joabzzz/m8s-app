@@ -12,7 +12,8 @@
     "test:e2e:real": "playwright test --project=real",
     "lint": "eslint .",
     "format": "prettier --write src e2e *.ts *.js",
-    "format:check": "prettier --check src e2e *.ts *.js"
+    "format:check": "prettier --check src e2e *.ts *.js",
+    "preview:glimmer": "node glimmer.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.22.0",

@@ -16,7 +16,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { appApi, streamChat } from '../lib/api'
@@ -31,7 +31,8 @@ const STARTERS = [
 
 interface ChatProps {
   sessionId: string | null
-  pinnedDemo?: boolean
+  pinnedDemo?: string
+  providerVisible?: boolean
   ready?: boolean
   hostname?: string
   onStreamingChange?: (streaming: boolean) => void
@@ -49,7 +50,8 @@ function splitThinking(raw: string): { thinking: string; answer: string } {
 
 export default function Chat({
   sessionId,
-  pinnedDemo = false,
+  pinnedDemo,
+  providerVisible,
   ready = true,
   hostname,
   onStreamingChange,
@@ -76,12 +78,13 @@ export default function Chat({
 
   // Goose remains the canonical local transcript store. Session-aware
   // backends address a specific chat; older backends retain the legacy route.
-  useEffect(() => {
+  useLayoutEffect(() => {
     let cancelled = false
+    const atStart = idSeq.current
     const request = sessionId ? appApi.sessionHistory(sessionId) : appApi.history()
     request
       .then((past) => {
-        if (cancelled) return
+        if (cancelled || idSeq.current !== atStart) return
         setMessages(
           past.map((m) => ({
             id: m.id,
@@ -93,7 +96,7 @@ export default function Chat({
         )
       })
       .catch(() => {
-        if (!cancelled) setMessages([])
+        if (!cancelled && idSeq.current === atStart) setMessages([])
       })
     return () => {
       cancelled = true
@@ -179,32 +182,30 @@ export default function Chat({
 
   return (
     <div className="flex h-full min-w-0 flex-col">
-      {/* Routing is intentionally automatic. The mesh chooses a model for
-          every turn; there is no client-side pinning dropdown. */}
-      <div className="flex items-center gap-2 border-b border-edge px-5 py-3">
-        <Brain size={14} className="text-accent" aria-hidden />
-        <span className="text-[13px] font-medium">{pinnedDemo ? 'Qwen 27B' : 'Auto routing'}</span>
-        <span className="text-[11px] text-ink-faint">
-          {pinnedDemo
-            ? ready
-              ? 'Verified remote GPU · conversation through your mesh'
-              : 'Waiting for verified compute'
-            : 'The mesh balances latency and capability'}
-        </span>
-        <span className="ml-auto flex items-center gap-1.5 font-mono text-[10px] text-ink-faint">
-          <Radio size={10} aria-hidden /> {pinnedDemo ? 'pinned' : 'auto'}
-        </span>
-      </div>
+      {!pinnedDemo && (
+        <div className="flex items-center gap-2 border-b border-edge px-5 py-3">
+          <Brain size={14} className="text-accent" aria-hidden />
+          <span className="text-[13px] font-medium">Auto routing</span>
+          <span className="text-[11px] text-ink-faint">
+            The mesh balances latency and capability
+          </span>
+          <span className="ml-auto flex items-center gap-1.5 font-mono text-[10px] text-ink-faint">
+            <Radio size={10} aria-hidden /> auto
+          </span>
+        </div>
+      )}
 
       {/* messages */}
       <div ref={scrollRef} className="grow overflow-y-auto px-6 py-8" data-testid="chat-messages">
         {messages.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-5 text-center">
             <MeshMark size={44} className="text-accent opacity-90" pulse />
-            <h2 className="font-display text-[26px] font-bold tracking-tight">Say hello.</h2>
+            <h2 className="font-display text-[26px] font-bold tracking-tight">
+              {pinnedDemo ? 'Try a prompt' : 'Say hello.'}
+            </h2>
             <p className="max-w-sm text-sm leading-relaxed text-ink-muted">
               {pinnedDemo
-                ? 'Ask Qwen 27B a question, then follow up. Your Mac runs no local model.'
+                ? 'Ask ' + pinnedDemo + ' a question through Goose.'
                 : 'Your message stays on your mesh. Auto routing chooses the best available host for the turn, balancing responsiveness and capability.'}
             </p>
             <div className="mt-2 flex flex-wrap justify-center gap-2.5">
@@ -239,7 +240,7 @@ export default function Chat({
                 <AssistantBubble
                   key={m.id}
                   msg={m}
-                  modelLabel={pinnedDemo ? 'Qwen 27B' : 'Auto'}
+                  modelLabel={pinnedDemo ?? 'Auto'}
                   hostname={hostname}
                 />
               ),
@@ -290,7 +291,11 @@ export default function Chat({
           )}
         </div>
         <p className="mt-2.5 text-center text-[12px] text-ink-faint">
-          Private to your mesh · end-to-end encrypted
+          {providerVisible
+            ? 'Goose · The GPU provider can read this chat'
+            : pinnedDemo
+              ? 'Text only · Avoid sharing sensitive information'
+              : 'Private to your mesh · end-to-end encrypted'}
         </p>
       </div>
     </div>

@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""Open the Glimmer desktop with a fresh, isolated, capped session. Only Start GPU rents."""
+import argparse
+import datetime as dt
+import fcntl
+import http.client
+import json
+import os
+from pathlib import Path
+import secrets
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import webbrowser
+
+APP = Path(__file__).resolve().parents[1]
+PLUGIN = APP.parent / 'm8s-plugin'
+IMAGE = 'ghcr.io/joabzzz/m8s-prototype@sha256:911ad6ddc0ba0d8eb457deadd56f6bede8d6e33415e3dff8aba78d9ea1f3132c'
+CAP = 1_500_000
+PROFILE = 'glimmer-30b'
+
+
+def binary(key, default):
+    path = Path(os.getenv(key, default)).expanduser().resolve()
+    if not path.is_file() or not os.access(path, os.X_OK) or path.stat().st_mode & 0o022:
+        sys.exit(f'Set {key} to a trusted executable. See GLIMMER.md.')
+    return path
+
+
+def read(port, path):
+    client = http.client.HTTPConnection('127.0.0.1', port, timeout=3)
+    try:
+        client.request('GET', path)
+        response = client.getresponse()
+        if response.status != 200:
+            raise OSError('Service is starting')
+        return json.loads(response.read(65536))
+    finally:
+        client.close()
+
+
+def ports():
+    with socket.socket() as a, socket.socket() as b:
+        for sock in (a, b):
+            sock.bind(('127.0.0.1', 0))
+        return a.getsockname()[1], b.getsockname()[1]
+
+
+def plan_for(root, mesh, credential, pre, lifetime, monthly):
+    uid = secrets.token_hex(10)
+    t = pre['observed_at']
+    start = dt.datetime.fromtimestamp(t, dt.timezone.utc).replace(
+        day=1, hour=0, minute=0, second=0, microsecond=0)
+    end = (start + dt.timedelta(days=32)).replace(day=1)
+    policy_end = min(t + 3600, int(end.timestamp()) - 1)
+    if policy_end - t < 1800:
+        sys.exit('Try again after the UTC billing month rolls over.')
+    plan = json.loads((PLUGIN / 'docs/v0-plan.template.json').read_text())
+    plan.update(directory=str(root/'attempt'), control_directory=str(root/'control'),
+                token_target=str(root/'target.json'), mesh=str(mesh), credential_file=str(credential),
+                expected_account_id=pre['account_id'], disk_gb=64, image=IMAGE, owner='m8s-glimmer',
+                node_uid=uid, model=PROFILE, tier=PROFILE)
+    plan['request'].update(owner=plan['owner'], node_uid=uid, run_id='run-'+uid,
+                           request_id='launch-'+uid)
+    # Display only. The initial quote status remains Unknown. The plugin
+    # re-quotes the selected machine and the CLI refreshes rates before CREATE.
+    plan['request']['quote'].update(compute_hourly=pre['compute_micro_usd_per_hour'],
+                                    storage_hourly=pre['storage_micro_usd_per_hour'])
+    plan['policy'].update(owner=plan['owner'], approval_id='glimmer-'+uid,
+                          valid_from=t, valid_until=policy_end, trial_all_in=lifetime+CAP,
+                          monthly_all_in=monthly+CAP, total_hourly=4000000, instance_hourly=4000000)
+    plan['policy']['baseline'].update(
+        prior_lifetime_spent=lifetime, prior_current_period_spent=monthly,
+        initial_period=dict(id=start.strftime('%Y-%m'), starts_at=int(start.timestamp()),
+                            ends_at=int(end.timestamp())),
+        external_liability='NoneConfirmed', observed_at=t, status='Complete',
+        provenance='vast-empty-inventory-prepaid-credit')
+    return plan
+
+
+def stop(child, sig):
+    if child and child.poll() is None:
+        child.send_signal(sig)
+        try:
+            child.wait(timeout=12)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait()
+
+
+def main():
+    os.umask(0o077)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('credential_file', type=Path, help='selected .env with VAST_API_KEY')
+    parser.add_argument('--no-browser', action='store_true')
+    args = parser.parse_args()
+    if args.credential_file.is_symlink() or not args.credential_file.is_file():
+        parser.error('Choose a regular credential file.')
+    credential = args.credential_file.resolve()
+    mesh = binary('M8S_STOCK_MESH', APP/'.glimmer/mesh-llm')
+    cli = binary('M8S_CLI', PLUGIN/'target/debug/m8s')
+    plugin = binary('M8S_PLUGIN', PLUGIN/'plugin/target/debug/m8s-plugin')
+    app = binary('M8S_APP', APP/'target/debug/mesh-consoled')
+    store = Path.home()/'.m8s/glimmer'
+    store.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if store.is_symlink() or store.stat().st_uid != os.getuid() or store.stat().st_mode & 0o077:
+        sys.exit('Session storage must be private.')
+    lock = (store/'lock').open('a')
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        sys.exit('Glimmer is already open.')
+    base = ['--credential-file', str(credential), '--disk-gb', '64', '--model', PROFILE]
+    def query(op, *extra):
+        return json.loads(subprocess.check_output(
+            [cli, 'prototype', op, *base[:2], *extra, *base[2:]], timeout=35))
+    offers = query('vast-offers')
+    pre = query('vast-preflight', '--account', str(offers['account_id']))
+    if pre['account_id'] != offers['account_id'] or pre['available_credit_micro_usd'] < CAP:
+        sys.exit('This session needs at least $1.50 in available prepaid credit.')
+    lifetime = monthly = 0
+    for old in store.glob('session-*/control/operator-plan.json'):
+        prior = json.loads(old.read_text())
+        if prior['expected_account_id'] != pre['account_id']:
+            continue
+        # Retain prior claims against cumulative allowances without debiting current credit twice.
+        lifetime += CAP
+        if prior['policy']['baseline']['initial_period']['ends_at'] > pre['observed_at']:
+            monthly += CAP
+    root = Path(tempfile.mkdtemp(prefix='session-', dir=store)).resolve()
+    (root/'control').mkdir(mode=0o700)
+    (root/'config.toml').touch()
+    api, console = ports()
+    env = dict(PATH='/usr/bin:/bin:/usr/sbin:/sbin', HOME=str(root), TMPDIR=str(root),
+               MESH_LLM_NODE_KEY_PATH=str(root/'node.key'), MESH_LLM_RUNTIME_ROOT=str(root/'runtime'),
+               MESH_LLM_NO_DEFAULT_PLUGINS='1', MESH_LLM_ANALYTICS='0', DO_NOT_TRACK='1',
+               HF_HUB_DISABLE_IMPLICIT_TOKEN='true', HF_HUB_CACHE=str(root/'hf'))
+    client = app_child = None
+    try:
+        client = subprocess.Popen([mesh, 'client', '--config', root/'config.toml',
+                                   '--port', str(api), '--console', str(console), '--bind-port', '0'],
+                                  env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL, start_new_session=True)
+        for _ in range(240):
+            if client.poll() is not None:
+                sys.exit('The private Mesh client exited.')
+            try:
+                status = read(console, '/api/status')
+                if status.get('token'):
+                    break
+            except OSError:
+                pass
+            time.sleep(.25)
+        else:
+            sys.exit('Timed out starting Mesh.')
+        if (status['version'] != '0.81.0' or status['is_client'] is not True
+                or status['is_host'] is not False or status['peers'] or status['api_port'] != api):
+            sys.exit('A fresh passive Mesh 0.81.0 client is required.')
+        (root/'join').write_text(status['token'])
+        target = dict(schema='m8s.token-target/v0', admission='token-only-provider-trusted',
+                      join_file=str(root/'join'), api_port=api, console_port=console,
+                      node_id=status['node_id'], mesh_id=status['mesh_id'])
+        (root/'target.json').write_text(json.dumps(target))
+        plan = plan_for(root, mesh, credential, pre, lifetime, monthly)
+        (root/'plan.json').write_text(json.dumps(plan))
+        subprocess.run([cli, 'prototype', 'launch-check', '--plan', root/'plan.json'], check=True)
+        env.update(M8S_GLIMMER='1', M8S_PLUGIN=str(plugin), M8S_CLI=str(cli),
+                   M8S_V0_PLAN=str(root/'plan.json'))
+        app_child = subprocess.Popen([app, '--app-port', '0', '--api-port', '0', '--console-port', '0'],
+                                     env=env, stdout=subprocess.PIPE, stderr=(root/'app.log').open('wb'),
+                                     start_new_session=True)
+        port = int(json.loads(app_child.stdout.readline(4096))['app_port'])
+        if read(port, '/app/compute')['stage'] != 'idle':
+            sys.exit('Check the plugin and private session configuration.')
+        url = f'http://127.0.0.1:{port}/'
+        print(f'Open {url} — Start GPU authorizes one session up to $1.50. Ctrl-C requests removal.', flush=True)
+        if not args.no_browser:
+            webbrowser.open(url)
+        while app_child.poll() is None and client.poll() is None:
+            time.sleep(2)
+    finally:
+        stop(app_child, signal.SIGINT)
+        stop(client, signal.SIGTERM)
+        (root/'join').unlink(missing_ok=True)
+        if (root/'control/operator-plan.json').exists() and not (root/'attempt/cleanup-evidence.json').exists():
+            print('Removal is unconfirmed. Check Vast before starting another session.', file=sys.stderr)
+
+
+if __name__ == '__main__':
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    signal.signal(signal.SIGHUP, signal.default_int_handler)
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass
+    except (subprocess.SubprocessError, OSError, ValueError, KeyError):
+        sys.exit('Could not start Glimmer. Check the selected credential, available 3090 offers, and session logs.')

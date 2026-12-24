@@ -10,13 +10,13 @@
   --color-ink: #f4f4f5;
   --color-ink-muted: #a1a1aa;
   --color-ink-faint: #64646c;
-  --color-accent: #ff5a00;
+  --color-accent: #ffffff;
   /* text on accent-filled controls + accent hover shade */
-  --color-accent-ink: #220900;
-  --color-accent-hover: #ff7a00;
-  --color-good: #3fd08a;
-  --color-warn: #e8b04c;
-  --color-bad: #e86a5a;
+  --color-accent-ink: #102f62;
+  --color-accent-hover: #dedede;
+  --color-good: #eeeeee;
+  --color-warn: #cccccc;
+  --color-bad: #ffffff;
 
   --font-sans: 'Inter Tight', 'Inter', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', monospace;
@@ -33,19 +33,19 @@ html.dark {
 
 html.light {
   color-scheme: light;
-  --color-bg: #f4f6f9;
+  --color-bg: #fafafa;
   --color-panel: #ffffff;
-  --color-inset: #e9edf3;
-  --color-edge: #d3dae3;
-  --color-ink: #151a22;
-  --color-ink-muted: #4e5866;
-  --color-ink-faint: #7c8694;
-  --color-accent: #f04a00; /* saturated blazing orange, dark enough for contrast on white */
+  --color-inset: #f4f4f4;
+  --color-edge: #dedede;
+  --color-ink: #161616;
+  --color-ink-muted: #535353;
+  --color-ink-faint: #686868;
+  --color-accent: #102f62;
   --color-accent-ink: #ffffff;
-  --color-accent-hover: #c93d00;
-  --color-good: #178f5c;
-  --color-warn: #a8720d;
-  --color-bad: #cf3f2e;
+  --color-accent-hover: #092044;
+  --color-good: #102f62;
+  --color-warn: #555555;
+  --color-bad: #222222;
 }
 
 /* Vinyl — the retro-1977 sunset aesthetic from the landing page: warm paper

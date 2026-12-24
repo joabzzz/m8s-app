@@ -7,6 +7,7 @@ import type { PeerInfo } from '../lib/types'
 
 export interface ComputeStatus {
   enabled: boolean
+  model?: string
   stage: 'idle' | 'provisioning' | 'loading' | 'ready' | 'removing' | 'removed' | 'uncertain'
   cap_micro_usd: number
   node: { node_id: string; peers: PeerInfo[] | null; my_hostname?: string } | null
@@ -131,7 +132,7 @@ export default function ComputeDemo({
         )}
       </section>
       {error && (
-        <p role="alert" className="border-b border-edge px-6 py-2 text-sm text-red-400">
+        <p role="alert" className="border-b border-edge px-6 py-2 text-sm text-bad">
           {error}
         </p>
       )}
@@ -139,7 +140,7 @@ export default function ComputeDemo({
         <main className="min-w-0 grow">
           <Chat
             sessionId={null}
-            pinnedDemo
+            pinnedDemo="Qwen 27B"
             ready={status.stage === 'ready' && !error}
             hostname="Qwen 27B GPU"
             onStreamingChange={setStreaming}

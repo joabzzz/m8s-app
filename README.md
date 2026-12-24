@@ -1,5 +1,7 @@
 # m8s-app — experimental compute console
 
+[Watch the Glimmer 30B demo](docs/assets/glimmer-demo.mp4) · [Run it on Vast](GLIMMER.md)
+
 <a href="docs/assets/qwen27-demo.mp4"><img src="docs/assets/qwen27-demo.gif" width="640" alt="Live demo: book a GPU, inspect the mesh, chat with Qwen 27B, and release compute"></a>
 
 [Watch the one-minute demo](docs/assets/qwen27-demo.mp4) · [30-second GIF](docs/assets/qwen27-demo.gif) · [Acceptance evidence](docs/V0_ACCEPTANCE.md)
