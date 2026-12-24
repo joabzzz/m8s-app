@@ -144,8 +144,15 @@ later; replacement/disconnect waits for any managed rental's confirmed cleanup.
 The key stays in private local app storage and is not shown again.
 
 New setups with the m8s controller installed receive a bounded one-attempt profile
-automatically. Existing `M8S_RENTAL_PLAN` profiles retain their account and accounting;
-the setup key must belong to that account. Browsing is separate from billing:
+automatically. Fresh managed Qwen3.8 plans use the [certified Vast worker](https://github.com/Mesh-LLM/m8s-plugin/blob/main/docs/QWEN38_DEMO.md)
+from m8s-plugin PR #10. Use a controller built from `d5ada16` or later.
+The worker requires Linux amd64 with Landlock ABI 4 or newer and retires SSH
+on the provisioning claim. The stock plugin and Glimmer select their own images.
+
+For an existing managed attempt, keep `attached-plan.json` with its control
+directory so the app can verify removal against the original image after an upgrade.
+Existing `M8S_RENTAL_PLAN` profiles retain their image, account and accounting.
+The setup key must belong to that account. Browsing is separate from billing:
 a fresh quote and explicit budget confirmation are still required to rent.
 Consumed plans remain consumed after key replacement or disconnect. Nebius is a
 coming-soon card, not a working adapter.
