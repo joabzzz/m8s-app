@@ -1,6 +1,6 @@
 # m8s-app — experimental compute console
 
-[Watch the Glimmer 30B demo](docs/assets/glimmer-demo.mp4) · [Run it on Vast](GLIMMER.md)
+[Connect a GPU provider](docs/PROVIDERS.md) · [Watch the Glimmer 30B demo](docs/assets/glimmer-demo.mp4) · [Run it on Vast](GLIMMER.md)
 
 <a href="docs/assets/qwen27-demo.mp4"><img src="docs/assets/qwen27-demo.gif" width="640" alt="Live demo: book a GPU, inspect the mesh, chat with Qwen 27B, and release compute"></a>
 
@@ -26,7 +26,8 @@ Connect Vast from Compute → Providers or Settings → Manage compute providers
 Paste an API key, verify the account, and browse hardware. Keys stay in private
 local files; no rental is created during setup. In opt-in plugin mode, credentials
 come from the selected plugin plan and the Providers tab shows their configuration
-status; key changes happen outside the app. Nebius is coming soon.
+status. Key changes happen outside the app. The Glimmer shortcut uses a separate
+credential file. Vast.ai is the only supported cloud provider today.
 
 The Compute tab shows discovered hardware, VRAM capacity, running models and node
 details. Add compute browses Vast offers with per-GPU model-size estimates,

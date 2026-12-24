@@ -134,6 +134,8 @@ booking. See ADR 002 for the architecture and qualification gaps.
 
 ## Connect a provider in the app
 
+[See the illustrated setup guide](PROVIDERS.md) for the console, plugin and Glimmer shortcut.
+
 Open Compute → Providers → Connect Vast (or Settings → Manage compute providers).
 Choose Get a Vast API key, create a key with account and instance-management access,
 paste it into the password field, and select Verify & connect. This verifies the

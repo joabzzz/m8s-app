@@ -13,6 +13,9 @@ The recording predates the updated launch screen and its sample price.
 
 ## Start on this Mac
 
+The shortcut uses a separate key file. Saving a key in Settings only sets up
+the regular console. See [the provider setup guide](docs/PROVIDERS.md).
+
 Double-click **Open Glimmer.command** in Finder. It uses the selected Vast
 credential file beside the two checkouts. From a terminal you can select
 a different file with `scripts/glimmer /absolute/path/to/selected.env`.

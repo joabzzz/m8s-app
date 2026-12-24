@@ -4,10 +4,17 @@ import { installMockBackend } from '../support/mock-backend'
 test('Compute onboards Vast without retaining the key in browser storage', async ({ page }) => {
   await installMockBackend(page, { startRunning: true })
   await page.addInitScript(() => {
+    localStorage.setItem('mesh-theme', 'light')
     const original = window.fetch
     let configured = false
+    const providerRequests: string[] = []
+    Object.assign(window, { providerRequests })
     window.fetch = async (input, init) => {
       const path = String(input)
+      if (init?.method === 'POST' && /^\/app\/(providers|rentals|compute)\//.test(path))
+        providerRequests.push(
+          path === '/app/providers/open' ? JSON.parse(String(init.body)).target : path,
+        )
       if (path === '/app/providers')
         return Response.json({
           vast: { configured, account_id: configured ? 42 : undefined },
@@ -36,11 +43,29 @@ test('Compute onboards Vast without retaining the key in browser storage', async
   )
   await expect(page.getByText('Nebius', { exact: true })).toBeVisible()
   await expect(page.getByText('Coming soon', { exact: true })).toBeVisible()
+  const panel = page.getByRole('region', { name: 'Compute providers' })
+  await panel.screenshot({ path: test.info().outputPath('providers.png'), animations: 'disabled' })
   await page.getByRole('button', { name: 'Add compute', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Verify & connect' })).toBeInViewport()
+  await page.getByRole('button', { name: 'Get a Vast API key' }).click()
+  await panel.screenshot({ path: test.info().outputPath('key.png'), animations: 'disabled' })
   await page.getByLabel('Vast API key', { exact: true }).fill('synthetic-key-123456')
   await page.getByRole('button', { name: 'Verify & connect' }).click()
   await expect(page.getByRole('status')).toContainText('account 42')
+  await expect(page.getByRole('status')).toContainText('Connecting didn’t start a rental')
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { providerRequests: string[] }).providerRequests,
+    ),
+  ).toEqual(['vast_keys', '/app/providers/vast'])
+  await panel.screenshot({ path: test.info().outputPath('connected.png'), animations: 'disabled' })
   await expect(page.getByLabel('Vast API key', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Replace key' }).click()
+  await page.getByLabel('Vast API key', { exact: true }).fill('synthetic-cancelled')
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await page.getByRole('button', { name: 'Replace key' }).click()
+  await expect(page.getByLabel('Vast API key', { exact: true })).toHaveValue('')
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
   expect(
     await page.evaluate(() =>
       JSON.stringify({ local: { ...localStorage }, session: { ...sessionStorage } }),
@@ -58,6 +83,7 @@ test('Settings exposes setup while detached and failed verification does not mar
 }) => {
   await installMockBackend(page)
   await page.addInitScript(() => {
+    localStorage.setItem('mesh-theme', 'light')
     const original = window.fetch
     window.fetch = async (input, init) => {
       if (String(input) === '/app/providers')
@@ -69,7 +95,12 @@ test('Settings exposes setup while detached and failed verification does not mar
   })
   await page.goto('/')
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('button', { name: 'Manage compute providers' }).click()
+  const manage = page.getByRole('button', { name: 'Manage compute providers' })
+  await page
+    .getByTestId('settings-view')
+    .locator(':scope > div')
+    .screenshot({ path: test.info().outputPath('settings.png'), animations: 'disabled' })
+  await manage.click()
   await page.getByRole('button', { name: 'Connect Vast', exact: true }).click()
   await page.getByLabel('Vast API key', { exact: true }).fill('synthetic-rejected-key')
   await page.getByRole('button', { name: 'Verify & connect' }).click()
@@ -129,6 +160,7 @@ for (const configured of [true, false]) {
   }) => {
     await installMockBackend(page, { startRunning: true })
     await page.addInitScript((configured) => {
+      localStorage.setItem('mesh-theme', 'light')
       const original = window.fetch
       window.fetch = async (input, init) => {
         if (String(input) === '/app/providers')
@@ -146,6 +178,10 @@ for (const configured of [true, false]) {
       'Managed by the m8s plugin',
     )
     await expect(page.getByRole('button', { name: 'Refresh status', exact: true })).toBeVisible()
+    if (configured)
+      await page
+        .getByRole('region', { name: 'Compute providers' })
+        .screenshot({ path: test.info().outputPath('plugin.png'), animations: 'disabled' })
     for (const name of ['Connect Vast', 'Replace key', 'Verify connection', 'Disconnect'])
       await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0)
     await page.getByRole('button', { name: 'Add compute', exact: true }).click()
